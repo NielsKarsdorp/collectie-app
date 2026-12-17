@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collectie</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<meta name="theme-color" content="#1d4ed8">
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; font-size: 16px; }
+  header { position: sticky; top: 0; z-index: 1; background: #fff; padding: 8px; border-bottom: 1px solid #ccc; }
+  #search { width: 100%; box-sizing: border-box; font-size: 18px; padding: 10px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; color: #555; font-size: 14px; }
+  .bar label { color: #1d4ed8; cursor: pointer; white-space: nowrap; }
+  #file { position: absolute; opacity: 0; width: 1px; }
+  main { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eee; vertical-align: top; white-space: pre-line; }
+  th { background: #f3f4f6; }
+  #empty { padding: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <input id="search" type="search" placeholder="Zoeken" aria-label="Zoeken" autocomplete="off">
+  <div class="bar">
+    <span id="status" aria-live="polite"></span>
+    <label>CSV-bestand kiezen<input id="file" type="file" accept=".csv,text/csv,text/plain"></label>
+  </div>
+</header>
+<main>
+  <p id="empty">Kies een CSV-bestand. De eerste regel bevat de kolomnamen.</p>
+  <table hidden><thead></thead><tbody></tbody></table>
+</main>
+<script type="module">
+import { parseCsv, normalize } from './csv.js';
+
+const search = document.getElementById('search');
+const status = document.getElementById('status');
+const table = document.querySelector('table');
+let data = null, rowKeys = [];
+
+function load(text, name) {
+  data = parseCsv(text);
+  rowKeys = data.rows.map(r => normalize(r.join('\n')));
+  document.getElementById('empty').hidden = data.columns.length > 0;
+  table.hidden = data.columns.length === 0;
+  const tr = document.createElement('tr');
+  for (const c of data.columns) tr.appendChild(Object.assign(document.createElement('th'), { textContent: c }));
+  table.tHead.replaceChildren(tr);
+  status.dataset.name = name;
+  render();
+}
+
+// shortcut: renders every matching row at once; fine up to a few thousand rows, add paging beyond that.
+function render() {
+  if (!data) return;
+  const terms = normalize(search.value).split(/\s+/).filter(Boolean);
+  const body = document.createElement('tbody');
+  let count = 0;
+  data.rows.forEach((row, i) => {
+    if (!terms.every(t => rowKeys[i].includes(t))) return;
+    count++;
+    const tr = body.insertRow();
+    for (const v of row) tr.insertCell().textContent = v;
+  });
+  table.tBodies[0].replaceWith(body);
+  status.textContent = `${status.dataset.name}: ${count} van ${data.rows.length}`;
+}
+
+search.addEventListener('input', render);
+document.getElementById('file').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  try {
+    localStorage.setItem('csv', text);
+    localStorage.setItem('csvName', file.name);
+  } catch {
+    alert('Het bestand is te groot om te bewaren. Het werkt tot je de app sluit.');
+  }
+  search.value = '';
+  load(text, file.name);
+  e.target.value = '';
+});
+
+const saved = localStorage.getItem('csv');
+if (saved !== null) load(saved, localStorage.getItem('csvName') ?? '');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
